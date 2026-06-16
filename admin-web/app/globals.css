@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: theme('colors.bg');
+  color: theme('colors.ink');
+  font-family: var(--font-body), sans-serif;
+}

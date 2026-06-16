@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "ARSODE",
+    "slug": "arsode",
+    "scheme": "arsode",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "backgroundColor": "#00A86B",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.negus.arsode"
+    },
+    "android": {
+      "package": "com.negus.arsode",
+      "adaptiveIcon": {
+        "backgroundColor": "#00A86B"
+      }
+    },
+    "extra": {
+      "apiBaseUrl": "http://localhost:3000/api/v1",
+      "wsBaseUrl": "http://localhost:3000"
+    }
+  }
+}

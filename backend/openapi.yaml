@@ -1,0 +1,920 @@
+openapi: 3.0.3
+info:
+  title: ARSODE API
+  description: |
+    API REST du marketplace sénégalais **ARSODE** — *Acheter, Vendre, Prospérer*.
+
+    > Instantané du contrat. La **source de vérité** est la spec générée par l'application
+    > (Swagger UI sur `/docs`, JSON sur `/docs-json`, export via `npm run openapi:export`).
+
+    Authentification : `Authorization: Bearer <accessToken>`. Montants en FCFA (XOF), entiers,
+    sérialisés en chaîne. Temps réel via Socket.io (messagerie `/ws`, suivi livraison `/track`).
+  version: '1.0'
+servers:
+  - url: https://api.arsode.sn/api/v1
+    description: Production
+  - url: http://localhost:3000/api/v1
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Listings
+  - name: Categories
+  - name: Orders
+  - name: Payments
+  - name: Delivery
+  - name: Courier
+  - name: Conversations
+  - name: Offers
+  - name: Blocks
+  - name: Addresses
+
+paths:
+  # ───────────────────────────── AUTH ─────────────────────────────
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Inscription
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterDto' }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Connexion (email ou téléphone)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginDto' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotation du refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Déconnexion (révoque un refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [refreshToken], properties: { refreshToken: { type: string } } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/otp/request:
+    post:
+      tags: [Auth]
+      summary: (Ré)envoi de l'OTP de vérification du numéro
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { $ref: '#/components/schemas/SenegalPhone' }
+                purpose: { type: string, enum: [phone_verification, password_reset, login_2fa], default: phone_verification }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      summary: Vérification du numéro par OTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { $ref: '#/components/schemas/SenegalPhone' }
+                code: { type: string, example: '123456' }
+                purpose: { type: string, enum: [phone_verification, password_reset, login_2fa], default: phone_verification }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      summary: Demande de réinitialisation (OTP SMS)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [phone], properties: { phone: { $ref: '#/components/schemas/SenegalPhone' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      summary: Réinitialisation du mot de passe via OTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code, newPassword]
+              properties:
+                phone: { $ref: '#/components/schemas/SenegalPhone' }
+                code: { type: string }
+                newPassword: { type: string, format: password }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /auth/oauth/google:
+    post:
+      tags: [Auth]
+      summary: Connexion via jeton Google
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/OAuth' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/oauth/apple:
+    post:
+      tags: [Auth]
+      summary: Connexion via jeton Apple
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/OAuth' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/oauth/facebook:
+    post:
+      tags: [Auth]
+      summary: Connexion via jeton Facebook
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/OAuth' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Profil de l'utilisateur courant
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UserPublic' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ───────────────────────────── LISTINGS ─────────────────────────────
+  /listings/search:
+    get:
+      tags: [Listings]
+      summary: Recherche d'annonces (filtres + géo + tri + pagination)
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: categoryId, in: query, schema: { type: string, format: uuid }, description: Inclut les sous-catégories }
+        - { name: priceMin, in: query, schema: { type: integer } }
+        - { name: priceMax, in: query, schema: { type: integer } }
+        - { name: condition, in: query, schema: { type: string }, description: 'Liste séparée par des virgules : new,like_new,good,acceptable' }
+        - { name: sellerType, in: query, schema: { type: string, enum: [individual, pro, verified] } }
+        - { name: delivery, in: query, schema: { type: boolean } }
+        - { name: pickup, in: query, schema: { type: boolean } }
+        - { name: city, in: query, schema: { type: string } }
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lng, in: query, schema: { type: number } }
+        - { name: radiusKm, in: query, schema: { type: number, default: 10 } }
+        - { name: sort, in: query, schema: { type: string, enum: [relevance, price_asc, price_desc, recent, popular, rating], default: relevance } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SearchResult' } } } }
+  /listings/mine:
+    get:
+      tags: [Listings]
+      summary: Mes annonces
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ListingStatus' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Listing' } } } } }
+  /listings/{id}:
+    get:
+      tags: [Listings]
+      summary: Détail d'une annonce
+      security: []
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Listings]
+      summary: Modifier une annonce
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateListingDto' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Listings]
+      summary: Archiver une annonce
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /listings:
+    post:
+      tags: [Listings]
+      summary: Créer une annonce (brouillon ou publication)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateListingDto' } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /listings/{id}/publish:
+    post:
+      tags: [Listings]
+      summary: Publier une annonce
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { durationDays: { type: integer, enum: [30, 60, 90], default: 30 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /listings/{id}/unpublish:
+    post:
+      tags: [Listings]
+      summary: Repasser une annonce en brouillon
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Arborescence des catégories
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CategoryNode' } } } } }
+
+  # ───────────────────────────── ORDERS ─────────────────────────────
+  /orders/checkout:
+    post:
+      tags: [Orders]
+      summary: Passer commande (multi-vendeurs) et initier le paiement
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutDto' } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/CheckoutResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Mes achats
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Order' } } } } }
+  /orders/sales:
+    get:
+      tags: [Orders]
+      summary: Mes ventes
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Order' } } } } }
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Détail d'une commande
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /orders/{id}/confirm:   { post: { tags: [Orders], summary: 'Vendeur — confirmer', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/OrderResp' } } } }
+  /orders/{id}/prepare:   { post: { tags: [Orders], summary: 'Vendeur — préparer', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/OrderResp' } } } }
+  /orders/{id}/ship:      { post: { tags: [Orders], summary: 'Vendeur — expédier', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/OrderResp' } } } }
+  /orders/{id}/deliver:   { post: { tags: [Orders], summary: 'Vendeur — marquer livré (ouvre 48h de contestation)', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/OrderResp' } } } }
+  /orders/{id}/receive:   { post: { tags: [Orders], summary: 'Acheteur — confirmer réception (libère le séquestre)', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/OrderResp' } } } }
+  /orders/{id}/dispute:
+    post:
+      tags: [Orders]
+      summary: 'Acheteur — ouvrir un litige'
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string } } } } } }
+      responses: { '200': { $ref: '#/components/responses/OrderResp' } }
+  /orders/{id}/cancel:
+    post:
+      tags: [Orders]
+      summary: Annuler (acheteur ou vendeur, avant expédition)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses: { '200': { $ref: '#/components/responses/OrderResp' } }
+
+  /payments/cinetpay/webhook:
+    post:
+      tags: [Payments]
+      summary: Webhook CinetPay (notify_url)
+      security: []
+      requestBody:
+        content: { application/x-www-form-urlencoded: { schema: { type: object, properties: { cpm_trans_id: { type: string }, transaction_id: { type: string } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string } } } } } }
+  /payments/{id}/status:
+    get:
+      tags: [Payments]
+      summary: Statut d'un paiement
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { id: { type: string }, status: { $ref: '#/components/schemas/PaymentStatus' }, method: { type: string } } } } } }
+
+  # ───────────────────────────── DELIVERY ─────────────────────────────
+  /delivery/quote:
+    post:
+      tags: [Delivery]
+      summary: Estimation du tarif de livraison
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pickupLat, pickupLng, dropoffLat, dropoffLng]
+              properties:
+                pickupLat: { type: number }
+                pickupLng: { type: number }
+                dropoffLat: { type: number }
+                dropoffLng: { type: number }
+                express: { type: boolean, default: false }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DeliveryQuote' } } } }
+  /delivery/by-order/{orderId}:
+    get:
+      tags: [Delivery]
+      summary: Suivi de livraison d'une commande
+      parameters: [ { name: orderId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /delivery/{id}/accept:   { post: { tags: [Delivery], summary: 'Livreur — accepter une mission', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/DeliveryResp' } } } }
+  /delivery/{id}/collect:  { post: { tags: [Delivery], summary: 'Livreur — colis récupéré', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/DeliveryResp' } } } }
+  /delivery/{id}/transit:  { post: { tags: [Delivery], summary: 'Livreur — en route', parameters: [ { $ref: '#/components/parameters/Id' } ], responses: { '200': { $ref: '#/components/responses/DeliveryResp' } } } }
+  /delivery/{id}/location:
+    post:
+      tags: [Delivery]
+      summary: 'Livreur — position GPS'
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LatLng' } } } }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /delivery/{id}/confirm:
+    post:
+      tags: [Delivery]
+      summary: 'Livreur — remise (code OTP à 4 chiffres)'
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string, example: '4821' } } } } } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /courier/availability:
+    post:
+      tags: [Courier]
+      summary: Disponibilité du livreur
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [available], properties: { available: { type: boolean } } } } } }
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { available: { type: boolean } } } } } } }
+  /courier/location:
+    post:
+      tags: [Courier]
+      summary: Position courante du livreur
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LatLng' } } } }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /courier/jobs:
+    get:
+      tags: [Courier]
+      summary: Missions disponibles à proximité
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lng, in: query, required: true, schema: { type: number } }
+        - { name: radiusKm, in: query, schema: { type: number, default: 10 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CourierJob' } } } } }
+  /courier/deliveries:
+    get:
+      tags: [Courier]
+      summary: Mes courses en cours
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Delivery' } } } } }
+
+  # ───────────────────────────── MESSAGING ─────────────────────────────
+  /conversations:
+    post:
+      tags: [Conversations]
+      summary: Créer/récupérer une conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                listingId: { type: string, format: uuid }
+                sellerId: { type: string, format: uuid }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+    get:
+      tags: [Conversations]
+      summary: Liste des conversations
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ConversationSummary' } } } } }
+  /conversations/{id}/messages:
+    get:
+      tags: [Conversations]
+      summary: Historique des messages (paginé)
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: before, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, default: 30, maximum: 50 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Message' } }, hasMore: { type: boolean } } } } } }
+    post:
+      tags: [Conversations]
+      summary: Envoyer un message
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SendMessageDto' } } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+  /conversations/{id}/read:
+    post:
+      tags: [Conversations]
+      summary: Marquer les messages comme lus
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /conversations/{id}/report:
+    post:
+      tags: [Conversations]
+      summary: Signaler une conversation
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { reason: { type: string, enum: [fraud, offensive, spam, other] }, details: { type: string } } } } } }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /conversations/{id}/offers:
+    post:
+      tags: [Offers]
+      summary: Faire une offre
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [amount], properties: { amount: { type: integer } } } } } }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Offer' } } } }
+  /offers/{id}/respond:
+    post:
+      tags: [Offers]
+      summary: Répondre à une offre
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [accept, reject, counter] }
+                counterAmount: { type: integer }
+      responses:
+        '201': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Offer' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /blocks/{userId}:
+    post:
+      tags: [Blocks]
+      summary: Bloquer un utilisateur
+      parameters: [ { name: userId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+    delete:
+      tags: [Blocks]
+      summary: Débloquer un utilisateur
+      parameters: [ { name: userId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+
+  /addresses:
+    get:
+      tags: [Addresses]
+      summary: Mes adresses
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Address' } } } } }
+    post:
+      tags: [Addresses]
+      summary: Ajouter une adresse
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateAddressDto' } } } }
+      responses:
+        '201': { description: Créé, content: { application/json: { schema: { $ref: '#/components/schemas/Address' } } } }
+  /addresses/{id}:
+    get:
+      tags: [Addresses]
+      summary: Détail d'une adresse
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Address' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Addresses]
+      summary: Modifier une adresse
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateAddressDto' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Address' } } } }
+    delete:
+      tags: [Addresses]
+      summary: Supprimer une adresse
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /addresses/{id}/default:
+    post:
+      tags: [Addresses]
+      summary: Définir comme adresse par défaut
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Address' } } } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  requestBodies:
+    OAuth:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            properties:
+              token: { type: string, description: Jeton émis par le SDK natif (idToken/identityToken/accessToken) }
+
+  responses:
+    Success: { description: Succès, content: { application/json: { schema: { type: object, properties: { success: { type: boolean, example: true } } } } } }
+    OrderResp: { description: Commande, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+    DeliveryResp: { description: Livraison, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+    BadRequest: { description: Requête invalide, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Non authentifié, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Interdit, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Introuvable, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Conflit, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # Champ utilitaire pour factoriser /auth/oauth/google
+  schemas:
+    SenegalPhone: { type: string, pattern: '^\+221\d{9}$', example: '+221770000001' }
+    Money: { type: string, description: FCFA (entier sérialisé en chaîne), example: '185000' }
+    ListingStatus: { type: string, enum: [draft, pending_review, active, reserved, sold, expired, rejected, archived] }
+    PaymentStatus: { type: string, enum: [pending, processing, succeeded, failed, cancelled, refunded] }
+    OrderStatus: { type: string, enum: [pending_payment, paid, confirmed, preparing, shipped, delivered, completed, cancelled, refunded, disputed] }
+    DeliveryStatus: { type: string, enum: [pending, assigned, preparing, collecting, in_transit, delivered, failed, returned] }
+
+    Error:
+      type: object
+      properties:
+        statusCode: { type: integer }
+        message: { oneOf: [ { type: string }, { type: array, items: { type: string } } ] }
+        error: { type: string }
+
+    RegisterDto:
+      type: object
+      required: [phone, password, displayName]
+      properties:
+        email: { type: string, format: email }
+        phone: { $ref: '#/components/schemas/SenegalPhone' }
+        password: { type: string, format: password, minLength: 8 }
+        accountType: { type: string, enum: [buyer, individual_seller, pro_shop], default: buyer }
+        firstName: { type: string }
+        lastName: { type: string }
+        displayName: { type: string }
+        city: { type: string }
+        preferredLanguage: { type: string, enum: [fr, wo, en], default: fr }
+        referralCode: { type: string }
+
+    LoginDto:
+      type: object
+      required: [password]
+      properties:
+        email: { type: string, format: email }
+        phone: { $ref: '#/components/schemas/SenegalPhone' }
+        password: { type: string, format: password }
+
+    TokenPair:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string, example: '<id>.<secret>' }
+        expiresIn: { type: string, example: 15m }
+
+    AuthResponse:
+      allOf:
+        - { $ref: '#/components/schemas/TokenPair' }
+        - type: object
+          properties:
+            user: { $ref: '#/components/schemas/UserPublic' }
+
+    UserPublic:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        accountType: { type: string }
+        status: { type: string }
+        kycStatus: { type: string }
+        phoneVerifiedAt: { type: string, format: date-time, nullable: true }
+        profile:
+          type: object
+          properties:
+            displayName: { type: string }
+            handle: { type: string, nullable: true }
+            avatarUrl: { type: string, nullable: true }
+            city: { type: string, nullable: true }
+            preferredLanguage: { type: string }
+            buyerTrustLevel: { type: string }
+
+    CreateListingDto:
+      type: object
+      required: [title, categoryId]
+      properties:
+        title: { type: string, maxLength: 140 }
+        description: { type: string }
+        categoryId: { type: string, format: uuid }
+        shopId: { type: string, format: uuid }
+        price: { type: integer, default: 0 }
+        priceType: { type: string, enum: [fixed, negotiable], default: fixed }
+        isFree: { type: boolean, default: false }
+        exchangeAllowed: { type: boolean, default: false }
+        condition: { type: string, enum: [new, like_new, good, acceptable], default: good }
+        stock: { type: integer, default: 1 }
+        city: { type: string }
+        district: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        allowsDelivery: { type: boolean, default: false }
+        allowsPickup: { type: boolean, default: true }
+        images:
+          type: array
+          maxItems: 10
+          items: { type: object, properties: { url: { type: string, format: uri }, blurhash: { type: string } } }
+        variants:
+          type: array
+          items: { type: object, properties: { sku: { type: string }, attributes: { type: object, additionalProperties: { type: string } }, price: { type: integer }, stock: { type: integer } } }
+        publish: { type: boolean, default: false }
+        durationDays: { type: integer, enum: [30, 60, 90], default: 30 }
+
+    UpdateListingDto:
+      type: object
+      description: Sous-ensemble modifiable de CreateListingDto (tous champs optionnels). Fournir `images` remplace la galerie.
+
+    Listing:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sellerId: { type: string, format: uuid }
+        shopId: { type: string, format: uuid, nullable: true }
+        categoryId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        price: { $ref: '#/components/schemas/Money' }
+        priceType: { type: string }
+        condition: { type: string }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        stock: { type: integer }
+        city: { type: string, nullable: true }
+        location: { $ref: '#/components/schemas/LatLng' }
+        allowsDelivery: { type: boolean }
+        allowsPickup: { type: boolean }
+        viewCount: { type: integer }
+        favoriteCount: { type: integer }
+        images: { type: array, items: { type: object, properties: { url: { type: string }, position: { type: integer } } } }
+        publishedAt: { type: string, format: date-time, nullable: true }
+
+    SearchResult:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SearchItem' } }
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        hasMore: { type: boolean }
+
+    SearchItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        condition: { type: string }
+        city: { type: string, nullable: true }
+        imageUrl: { type: string, nullable: true }
+        distanceKm: { type: number, nullable: true }
+        isBoosted: { type: boolean }
+        seller: { type: object, properties: { id: { type: string }, displayName: { type: string, nullable: true }, ratingAvg: { type: number, nullable: true }, verified: { type: boolean } } }
+        shop: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string } } }
+
+    CategoryNode:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        icon: { type: string, nullable: true }
+        children: { type: array, items: { $ref: '#/components/schemas/CategoryNode' } }
+
+    CheckoutDto:
+      type: object
+      required: [items, deliveryMethod, paymentMethod]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [listingId]
+            properties:
+              listingId: { type: string, format: uuid }
+              variantId: { type: string, format: uuid }
+              quantity: { type: integer, default: 1 }
+        addressId: { type: string, format: uuid }
+        deliveryMethod: { type: string, enum: [arsode_delivery, seller_delivery, pickup_in_person, pickup_point] }
+        paymentMethod: { type: string, enum: [orange_money, wave, free_money, card, cash_on_delivery, wallet] }
+        promoCode: { type: string }
+
+    CheckoutResult:
+      type: object
+      properties:
+        orderGroup:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            subtotal: { $ref: '#/components/schemas/Money' }
+            deliveryFee: { $ref: '#/components/schemas/Money' }
+            discount: { $ref: '#/components/schemas/Money' }
+            total: { $ref: '#/components/schemas/Money' }
+            sellerCount: { type: integer }
+        payment:
+          type: object
+          properties:
+            paymentId: { type: string, format: uuid }
+            method: { type: string }
+            status: { type: string, enum: [pending, succeeded] }
+            paymentUrl: { type: string, nullable: true, description: Page de paiement CinetPay (Mobile Money / carte) }
+
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orderNumber: { type: string, example: 'ARS-LKJ8F2A1-9F' }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        deliveryMethod: { type: string }
+        subtotal: { $ref: '#/components/schemas/Money' }
+        deliveryFee: { $ref: '#/components/schemas/Money' }
+        commission: { $ref: '#/components/schemas/Money' }
+        sellerPayout: { $ref: '#/components/schemas/Money' }
+        total: { $ref: '#/components/schemas/Money' }
+        items: { type: array, items: { type: object, properties: { title: { type: string }, unitPrice: { $ref: '#/components/schemas/Money' }, quantity: { type: integer } } } }
+        createdAt: { type: string, format: date-time }
+
+    DeliveryQuote:
+      type: object
+      properties:
+        distanceKm: { type: number }
+        fee: { type: integer, description: FCFA (multiple de 5) }
+        etaMinutes: { type: integer }
+        express: { type: boolean }
+        zone: { type: string, nullable: true }
+
+    Delivery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        orderNumber: { type: string }
+        status: { $ref: '#/components/schemas/DeliveryStatus' }
+        fee: { $ref: '#/components/schemas/Money' }
+        isExpress: { type: boolean }
+        confirmationCode: { type: string, nullable: true, description: Visible uniquement par l'acheteur }
+        courierId: { type: string, format: uuid, nullable: true }
+        courierLocation: { allOf: [ { $ref: '#/components/schemas/LatLng' } ], nullable: true }
+        trackingEvents:
+          type: array
+          items: { type: object, properties: { status: { type: string }, note: { type: string, nullable: true }, createdAt: { type: string, format: date-time } } }
+
+    CourierJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orderNumber: { type: string }
+        fee: { $ref: '#/components/schemas/Money' }
+        isExpress: { type: boolean }
+        pickupDistanceKm: { type: number, nullable: true }
+
+    LatLng:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+
+    Address:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, example: Domicile }
+        recipient: { type: string }
+        phone: { type: string }
+        city: { type: string }
+        district: { type: string, nullable: true }
+        details: { type: string, nullable: true }
+        isDefault: { type: boolean }
+        location: { allOf: [ { $ref: '#/components/schemas/LatLng' } ], nullable: true }
+
+    CreateAddressDto:
+      type: object
+      required: [recipient, phone, city]
+      properties:
+        label: { type: string }
+        recipient: { type: string }
+        phone: { type: string }
+        city: { type: string }
+        district: { type: string }
+        details: { type: string }
+        lat: { type: number, description: À fournir avec lng }
+        lng: { type: number }
+        isDefault: { type: boolean }
+
+    Conversation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        listingId: { type: string, format: uuid, nullable: true }
+        buyerId: { type: string, format: uuid }
+        sellerId: { type: string, format: uuid }
+        lastMessageAt: { type: string, format: date-time, nullable: true }
+
+    ConversationSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        listing: { type: object, nullable: true, properties: { id: { type: string }, title: { type: string } } }
+        otherParty: { type: object, properties: { id: { type: string }, displayName: { type: string, nullable: true }, avatarUrl: { type: string, nullable: true } } }
+        lastMessage: { type: object, nullable: true, properties: { type: { type: string }, preview: { type: string, nullable: true }, createdAt: { type: string, format: date-time }, fromMe: { type: boolean } } }
+        lastMessageAt: { type: string, format: date-time, nullable: true }
+
+    SendMessageDto:
+      type: object
+      properties:
+        type: { type: string, enum: [text, image, audio, location], default: text }
+        body: { type: string }
+        attachmentUrl: { type: string, format: uri }
+        metadata: { type: object, additionalProperties: true }
+
+    Message:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        senderId: { type: string, format: uuid }
+        type: { type: string, enum: [text, image, audio, location, offer, system] }
+        body: { type: string, nullable: true }
+        attachmentUrl: { type: string, nullable: true }
+        metadata: { type: object, nullable: true }
+        readAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    Offer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        listingId: { type: string, format: uuid }
+        fromUserId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [pending, accepted, rejected, countered, expired, withdrawn] }
+        parentOfferId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
